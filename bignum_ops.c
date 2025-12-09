@@ -299,7 +299,6 @@ static BigNum* dividePositive(const BigNum* a, const BigNum* b, BigNum** remaind
     BigNum* quotient;
     BigNum* current;
     BigNum* temp;
-    BigNum* product;
     size_t i;
     uint32_t q;
 
@@ -392,7 +391,7 @@ static BigNum* dividePositive(const BigNum* a, const BigNum* b, BigNum** remaind
 /**
  * @brief Divides first BigNum by second
  */
-BigNum* divide_BigNum(const BigNum* a, const BigNum* b) {
+BigNum* divide(const BigNum* a, const BigNum* b) {
     BigNum* result;
 
     if (a == NULL || b == NULL) {
@@ -447,7 +446,7 @@ BigNum* modulo(const BigNum* a, const BigNum* b) {
     }
 
     /* Calculate: a - (a/b)*b */
-    quotient = divide_BigNum(a, b);
+    quotient = divide(a, b);
     if (quotient == NULL) return NULL;
 
     product = multiply(quotient, b);

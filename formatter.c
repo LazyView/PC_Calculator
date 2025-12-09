@@ -140,27 +140,15 @@ static char* applyTwosComplement(const char* binary) {
 
 /**
  * @brief Formats a BigNum as a decimal string
+ *
+ * Uses bigNumToDecimalString() helper from bignum.c which handles
+ * conversion from base-10^9 uint32_t array to decimal string.
  */
 char* formatDecimal(const BigNum* num) {
-    char* result;
-    size_t len;
-
     if (num == NULL || num->digits == NULL) return NULL;
 
-    len = strlen(num->digits);
-
-    /* Allocate: digits + possible minus + null */
-    result = (char*)malloc(len + 2);
-    if (result == NULL) return NULL;
-
-    if (num->isNegative && strcmp(num->digits, "0") != 0) {
-        result[0] = '-';
-        strcpy(result + 1, num->digits);
-    } else {
-        strcpy(result, num->digits);
-    }
-
-    return result;
+    /* Use helper from bignum.c that handles base-10^9 conversion */
+    return bigNumToDecimalString(num);
 }
 
 /**

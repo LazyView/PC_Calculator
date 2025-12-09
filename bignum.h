@@ -115,4 +115,12 @@ bool isLessAbs(const BigNum* a, const BigNum* b);
  */
 bool isNegative(const BigNum* num);
 
+/**
+ * @brief Converts BigNum to decimal string (for formatters)
+ *
+ * @param num BigNum to convert
+ * @return Allocated decimal string (with sign if negative), or NULL on error
+ */
+char* bigNumToDecimalString(const BigNum* num);
+
 #endif /* BIGNUM_H */

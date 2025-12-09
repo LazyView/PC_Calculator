@@ -11,30 +11,6 @@
 #include <stdio.h>
 
 /**
- * @brief Helper function to remove leading zero digits from array
- *
- * Adjusts the length field to exclude leading zeros, but keeps at least
- * one digit (for representing zero).
- *
- * @param num BigNum to trim
- */
-static void trimLeadingZeros(BigNum* num) {
-    if (num == NULL || num->length == 0) {
-        return;
-    }
-
-    /* Find first non-zero digit from the end (most significant) */
-    while (num->length > 1 && num->digits[num->length - 1] == 0) {
-        num->length--;
-    }
-
-    /* Zero is never negative */
-    if (num->length == 1 && num->digits[0] == 0) {
-        num->isNegative = false;
-    }
-}
-
-/**
  * @brief Convert decimal string to uint32_t array (base-10^9)
  *
  * Example: "123456789012345" (15 digits) becomes:
@@ -100,8 +76,10 @@ static uint32_t* stringToDigits(const char* str, size_t* out_length) {
  *
  * @param num BigNum to convert
  * @return Pointer to allocated string, or NULL on error
+ *
+ * Note: Made non-static so formatter.c can use it
  */
-static char* digitsToString(const BigNum* num) {
+char* bigNumToDecimalString(const BigNum* num) {
     char* result;
     char* ptr;
     size_t max_len;

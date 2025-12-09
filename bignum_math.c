@@ -161,7 +161,9 @@ BigNum* power(const BigNum* base, const BigNum* exponent) {
                 return NULL;
             }
             /* Safety limit: prevent astronomical results */
-            if (strlen(result->digits) > 10000) {
+            /* In base-10^9, each digit holds up to 9 decimal digits */
+            /* 10000 decimal digits = ~1112 base-10^9 digits */
+            if (result->length > 1200) {
                 destroyBigNum(result);
                 destroyBigNum(currentBase);
                 destroyBigNum(currentExp);
