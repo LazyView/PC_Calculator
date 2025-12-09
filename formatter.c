@@ -9,16 +9,16 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Helper: Convert BigNum to binary string (positive only) */
+/* Helper: Convert BigNum to binary string (positive only) - OPTIMIZED for base-10^9 */
 static char* decimalToBinary(const BigNum* num) {
-    BigNum* current;
-    BigNum* two;
-    BigNum* quotient;
-    BigNum* remainder;
     char* binary;
-    char* reversed;
     size_t capacity;
     size_t length;
+    size_t i;
+    int bit;
+    uint32_t* temp_digits;
+    size_t temp_length;
+    uint64_t carry;
 
     if (isZero(num)) {
         binary = (char*)malloc(2);
@@ -29,76 +29,65 @@ static char* decimalToBinary(const BigNum* num) {
         return binary;
     }
 
-    capacity = 256;
+    /* Allocate: worst case is num->length * 32 bits (each uint32_t = 32 bits max) */
+    capacity = num->length * 32 + 1;
     binary = (char*)malloc(capacity);
     if (binary == NULL) return NULL;
 
-    current = copyBigNum(num);
-    if (current == NULL) {
+    /* Copy digits for manipulation */
+    temp_digits = (uint32_t*)malloc(num->length * sizeof(uint32_t));
+    if (temp_digits == NULL) {
         free(binary);
         return NULL;
     }
-
-    two = createBigNum("2");
-    if (two == NULL) {
-        free(binary);
-        destroyBigNum(current);
-        return NULL;
-    }
+    memcpy(temp_digits, num->digits, num->length * sizeof(uint32_t));
+    temp_length = num->length;
 
     length = 0;
 
-    /* Repeatedly divide by 2, collecting remainders */
-    while (!isZero(current)) {
-        /* Grow buffer if needed */
-        if (length + 1 >= capacity) {
-            char* newBinary;
-            capacity *= 2;
-            newBinary = (char*)realloc(binary, capacity);
-            if (newBinary == NULL) {
-                free(binary);
-                destroyBigNum(current);
-                destroyBigNum(two);
-                return NULL;
+    /* Extract bits by repeatedly dividing by 2 */
+    /* Optimize: divide entire array at once, not using BigNum operations */
+    while (1) {
+        /* Check if all digits are zero */
+        int all_zero = 1;
+        for (i = 0; i < temp_length; i++) {
+            if (temp_digits[i] != 0) {
+                all_zero = 0;
+                break;
             }
-            binary = newBinary;
+        }
+        if (all_zero) break;
+
+        /* Get LSB (bit = lowest digit % 2) */
+        bit = temp_digits[0] & 1;
+        binary[length++] = '0' + bit;
+
+        /* Divide entire array by 2 (right shift in base-10^9) */
+        carry = 0;
+        for (i = temp_length; i > 0; i--) {
+            uint64_t current = ((uint64_t)carry * BASE) + temp_digits[i - 1];
+            temp_digits[i - 1] = (uint32_t)(current / 2);
+            carry = current % 2;
         }
 
-        /* Get remainder (0 or 1) */
-        remainder = modulo(current, two);
-        if (remainder == NULL) {
-            free(binary);
-            destroyBigNum(current);
-            destroyBigNum(two);
-            return NULL;
+        /* Trim leading zeros */
+        while (temp_length > 1 && temp_digits[temp_length - 1] == 0) {
+            temp_length--;
         }
-
-        binary[length++] = isZero(remainder) ? '0' : '1';
-        destroyBigNum(remainder);
-
-        /* Divide by 2 */
-        quotient = divide(current, two);
-        destroyBigNum(current);
-        if (quotient == NULL) {
-            free(binary);
-            destroyBigNum(two);
-            return NULL;
-        }
-        current = quotient;
     }
 
     binary[length] = '\0';
-    destroyBigNum(current);
-    destroyBigNum(two);
+    free(temp_digits);
 
     /* Reverse (we built it backwards) */
-    reversed = stringDuplicate(binary);
-    if (reversed) {
-        reverseString(reversed);
+    {
+        char* reversed = stringDuplicate(binary);
+        if (reversed) {
+            reverseString(reversed);
+        }
+        free(binary);
+        return reversed;
     }
-    free(binary);
-
-    return reversed;
 }
 
 /* Helper: Invert binary string and add 1 (two's complement) */
