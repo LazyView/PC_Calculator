@@ -125,6 +125,7 @@ bool processInput(CalculatorState* state, const char* input) {
 
     /* Command: quit */
     if (strcmp(lower, "quit") == 0) {
+        printf("quit\n");
         free(inputCopy);
         return false;
     }
