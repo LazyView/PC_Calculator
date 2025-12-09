@@ -11,16 +11,35 @@
 #define BIGNUM_H
 
 #include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+/**
+ * @brief Base for internal representation (10^9)
+ *
+ * Each digit in the internal array stores a value from 0 to 999,999,999.
+ * This base-10^9 representation allows for efficient CPU-native arithmetic
+ * while keeping string I/O conversion trivial (split/join by 9 decimal digits).
+ */
+#define BASE 1000000000U
 
 /**
  * @brief Structure representing an arbitrary precision integer
  *
- * The number is stored as a decimal string with a separate sign flag.
- * This representation simplifies arithmetic operations and debugging.
+ * The number is stored as an array of uint32_t in base-10^9 representation.
+ * Each array element (digit) holds a value from 0 to 999,999,999.
+ * Digits are stored in little-endian order (least significant digit first).
+ *
+ * Example: 123456789012345 is stored as:
+ *   digits[0] = 789012345 (least significant 9 digits)
+ *   digits[1] = 123456    (remaining digits)
+ *   length = 2
  */
 typedef struct {
-    bool isNegative;  /**< Sign flag: true for negative, false for non-negative */
-    char* digits;     /**< Null-terminated string of decimal digits (no sign) */
+    bool isNegative;      /**< Sign flag: true for negative, false for non-negative */
+    uint32_t* digits;     /**< Array of base-10^9 digits (little-endian) */
+    size_t length;        /**< Number of digits currently used */
+    size_t capacity;      /**< Allocated array size (for future optimization) */
 } BigNum;
 
 /**

@@ -1,101 +1,135 @@
 /**
  * @file bignum_ops.c
- * @brief Implementation of basic arithmetic operations
+ * @brief Implementation of basic arithmetic operations (base-10^9)
+ *
+ * This file implements schoolbook algorithms for addition, subtraction,
+ * multiplication, and division on uint32_t arrays in base-10^9.
+ * These CPU-native operations are dramatically faster than string arithmetic.
  */
 
 #include "bignum_ops.h"
 #include "bignum.h"
-#include "utils.h"
 #include <stdlib.h>
 #include <string.h>
+#include <stdint.h>
 
-/* Helper: Remove leading zeros from a digit string */
-static void removeLeadingZeros(char* digits) {
-    char* p = digits;
-    char* dest;
-
-    while (*p == '0' && *(p + 1) != '\0') {
-        p++;
+/**
+ * @brief Helper to trim leading zeros from BigNum
+ */
+static void trimLeadingZeros(BigNum* num) {
+    if (num == NULL || num->length == 0) {
+        return;
     }
 
-    if (p != digits) {
-        dest = digits;
-        while (*p != '\0') {
-            *dest++ = *p++;
-        }
-        *dest = '\0';
+    while (num->length > 1 && num->digits[num->length - 1] == 0) {
+        num->length--;
+    }
+
+    if (num->length == 1 && num->digits[0] == 0) {
+        num->isNegative = false;
     }
 }
 
-/* Helper: Add two unsigned numbers (as digit strings) */
-static char* addUnsigned(const char* a, const char* b) {
-    size_t lenA, lenB, maxLen;
-    char* result;
-    int carry, sum, i, j, k;
+/**
+ * @brief Helper: Add two positive BigNums (absolute values)
+ *
+ * Schoolbook addition with carry propagation in base-10^9.
+ * Result is always positive.
+ *
+ * @param a First positive BigNum
+ * @param b Second positive BigNum
+ * @return New BigNum containing a + b, or NULL on error
+ */
+static BigNum* addPositive(const BigNum* a, const BigNum* b) {
+    BigNum* result;
+    size_t maxLen;
+    uint64_t carry;
+    size_t i;
 
-    lenA = strlen(a);
-    lenB = strlen(b);
-    maxLen = (lenA > lenB ? lenA : lenB) + 1;
+    maxLen = (a->length > b->length) ? a->length : b->length;
 
-    result = (char*)malloc(maxLen + 1);
+    result = (BigNum*)malloc(sizeof(BigNum));
     if (result == NULL) return NULL;
 
+    result->digits = (uint32_t*)calloc(maxLen + 1, sizeof(uint32_t));
+    if (result->digits == NULL) {
+        free(result);
+        return NULL;
+    }
+
+    result->capacity = maxLen + 1;
+    result->length = maxLen + 1;
+    result->isNegative = false;
+
     carry = 0;
-    i = (int)lenA - 1;
-    j = (int)lenB - 1;
-    k = (int)maxLen - 1;
-    result[k + 1] = '\0';
+    for (i = 0; i < maxLen || carry; i++) {
+        uint64_t sum = carry;
 
-    while (i >= 0 || j >= 0 || carry) {
-        sum = carry;
-        if (i >= 0) sum += a[i--] - '0';
-        if (j >= 0) sum += b[j--] - '0';
-        result[k--] = (char)((sum % 10) + '0');
-        carry = sum / 10;
+        if (i < a->length) {
+            sum += a->digits[i];
+        }
+        if (i < b->length) {
+            sum += b->digits[i];
+        }
+
+        result->digits[i] = (uint32_t)(sum % BASE);
+        carry = sum / BASE;
     }
 
-    /* Shift result to start at position 0 */
-    /* After loop, k is at position before first digit, so digits start at k+1 */
-    if (k >= 0) {
-        memmove(result, result + k + 1, strlen(result + k + 1) + 1);
-    }
+    result->length = i;
+    trimLeadingZeros(result);
 
-    removeLeadingZeros(result);
     return result;
 }
 
-/* Helper: Subtract unsigned b from unsigned a (assumes a >= b) */
-static char* subtractUnsigned(const char* a, const char* b) {
-    size_t lenA, lenB;
-    char* result;
-    int borrow, diff, i, j, k;
+/**
+ * @brief Helper: Subtract b from a (assumes a >= b, both positive)
+ *
+ * Schoolbook subtraction with borrow in base-10^9.
+ * Result is always positive.
+ *
+ * @param a First positive BigNum (must be >= b)
+ * @param b Second positive BigNum
+ * @return New BigNum containing a - b, or NULL on error
+ */
+static BigNum* subtractPositive(const BigNum* a, const BigNum* b) {
+    BigNum* result;
+    int64_t borrow;
+    size_t i;
 
-    lenA = strlen(a);
-    lenB = strlen(b);
-
-    result = (char*)malloc(lenA + 1);
+    result = (BigNum*)malloc(sizeof(BigNum));
     if (result == NULL) return NULL;
 
-    borrow = 0;
-    i = (int)lenA - 1;
-    j = (int)lenB - 1;
-    k = (int)lenA - 1;
-    result[lenA] = '\0';
+    result->digits = (uint32_t*)calloc(a->length, sizeof(uint32_t));
+    if (result->digits == NULL) {
+        free(result);
+        return NULL;
+    }
 
-    while (i >= 0) {
-        diff = (a[i--] - '0') - borrow;
-        if (j >= 0) diff -= (b[j--] - '0');
+    result->capacity = a->length;
+    result->length = a->length;
+    result->isNegative = false;
+
+    borrow = 0;
+    for (i = 0; i < a->length; i++) {
+        int64_t diff = (int64_t)a->digits[i] - borrow;
+
+        if (i < b->length) {
+            diff -= (int64_t)b->digits[i];
+        }
 
         if (diff < 0) {
-            diff += 10;
+            diff += BASE;
             borrow = 1;
         } else {
             borrow = 0;
         }
-        result[k--] = (char)(diff + '0');
+
+        result->digits[i] = (uint32_t)diff;
     }
 
-    removeLeadingZeros(result);
+    trimLeadingZeros(result);
+
     return result;
 }
 
@@ -104,42 +138,44 @@ static char* subtractUnsigned(const char* a, const char* b) {
  */
 BigNum* add(const BigNum* a, const BigNum* b) {
     BigNum* result;
-    char* digits;
 
-    if (a == NULL || b == NULL) return NULL;
-
-    result = (BigNum*)malloc(sizeof(BigNum));
-    if (result == NULL) return NULL;
-
-    /* Same signs: add magnitudes, keep sign */
-    if (a->isNegative == b->isNegative) {
-        digits = addUnsigned(a->digits, b->digits);
-        if (digits == NULL) {
-            free(result);
-            return NULL;
-        }
-        result->digits = digits;
-        result->isNegative = a->isNegative && strcmp(digits, "0") != 0;
+    if (a == NULL || b == NULL) {
+        return NULL;
     }
-    /* Different signs: subtract smaller from larger */
-    else {
-        if (isLessAbs(a, b)) {
-            digits = subtractUnsigned(b->digits, a->digits);
-            if (digits == NULL) {
-                free(result);
-                return NULL;
-            }
-            result->digits = digits;
-            result->isNegative = b->isNegative && strcmp(digits, "0") != 0;
-        } else {
-            digits = subtractUnsigned(a->digits, b->digits);
-            if (digits == NULL) {
-                free(result);
-                return NULL;
-            }
-            result->digits = digits;
-            result->isNegative = a->isNegative && strcmp(digits, "0") != 0;
+
+    /* Same signs: add absolute values, keep sign */
+    if (a->isNegative == b->isNegative) {
+        result = addPositive(a, b);
+        if (result == NULL) return NULL;
+
+        result->isNegative = a->isNegative;
+
+        /* Zero is never negative */
+        if (isZero(result)) {
+            result->isNegative = false;
         }
+
+        return result;
+    }
+
+    /* Different signs: subtract smaller from larger */
+    if (isLessAbs(a, b)) {
+        /* |a| < |b|, so result has sign of b */
+        result = subtractPositive(b, a);
+        if (result == NULL) return NULL;
+
+        result->isNegative = b->isNegative;
+    } else {
+        /* |a| >= |b|, so result has sign of a */
+        result = subtractPositive(a, b);
+        if (result == NULL) return NULL;
+
+        result->isNegative = a->isNegative;
+    }
+
+    /* Zero is never negative */
+    if (isZero(result)) {
+        result->isNegative = false;
     }
 
     return result;
@@ -152,7 +188,9 @@ BigNum* subtract(const BigNum* a, const BigNum* b) {
     BigNum* negB;
     BigNum* result;
 
-    if (a == NULL || b == NULL) return NULL;
+    if (a == NULL || b == NULL) {
+        return NULL;
+    }
 
     /* a - b = a + (-b) */
     negB = negate(b);
@@ -165,218 +203,277 @@ BigNum* subtract(const BigNum* a, const BigNum* b) {
 }
 
 /**
+ * @brief Helper: Multiply two positive BigNums (absolute values)
+ *
+ * Schoolbook multiplication in base-10^9.
+ * Uses uint64_t for intermediate products to avoid overflow.
+ *
+ * @param a First positive BigNum
+ * @param b Second positive BigNum
+ * @return New BigNum containing a * b, or NULL on error
+ */
+static BigNum* multiplyPositive(const BigNum* a, const BigNum* b) {
+    BigNum* result;
+    size_t resultLen;
+    size_t i, j;
+
+    resultLen = a->length + b->length;
+
+    result = (BigNum*)malloc(sizeof(BigNum));
+    if (result == NULL) return NULL;
+
+    result->digits = (uint32_t*)calloc(resultLen, sizeof(uint32_t));
+    if (result->digits == NULL) {
+        free(result);
+        return NULL;
+    }
+
+    result->capacity = resultLen;
+    result->length = resultLen;
+    result->isNegative = false;
+
+    /* Schoolbook multiplication */
+    for (i = 0; i < a->length; i++) {
+        uint64_t carry = 0;
+
+        for (j = 0; j < b->length || carry; j++) {
+            uint64_t product = (uint64_t)a->digits[i] * (j < b->length ? b->digits[j] : 0);
+            uint64_t sum = (uint64_t)result->digits[i + j] + product + carry;
+
+            result->digits[i + j] = (uint32_t)(sum % BASE);
+            carry = sum / BASE;
+        }
+
+        if (carry && (i + j < resultLen)) {
+            result->digits[i + j] = (uint32_t)carry;
+        }
+    }
+
+    trimLeadingZeros(result);
+
+    return result;
+}
+
+/**
  * @brief Multiplies two BigNums
  */
 BigNum* multiply(const BigNum* a, const BigNum* b) {
     BigNum* result;
-    size_t lenA, lenB, lenResult;
-    int* temp;
-    int i, j;
-    char* digits;
 
-    if (a == NULL || b == NULL) return NULL;
+    if (a == NULL || b == NULL) {
+        return NULL;
+    }
 
     /* Handle zero */
     if (isZero(a) || isZero(b)) {
         return createBigNumZero();
     }
 
-    lenA = strlen(a->digits);
-    lenB = strlen(b->digits);
-    lenResult = lenA + lenB;
+    /* Multiply absolute values */
+    result = multiplyPositive(a, b);
+    if (result == NULL) return NULL;
 
-    /* Allocate temporary array for multiplication */
-    temp = (int*)calloc(lenResult, sizeof(int));
-    if (temp == NULL) return NULL;
+    /* Result is negative if signs differ */
+    result->isNegative = (a->isNegative != b->isNegative);
 
-    /* Long multiplication */
-    for (i = (int)lenA - 1; i >= 0; i--) {
-        for (j = (int)lenB - 1; j >= 0; j--) {
-            int product = (a->digits[i] - '0') * (b->digits[j] - '0');
-            int pos = i + j + 1;
-
-            temp[pos] += product;
-            temp[pos - 1] += temp[pos] / 10;
-            temp[pos] %= 10;
-        }
+    /* Zero is never negative */
+    if (isZero(result)) {
+        result->isNegative = false;
     }
-
-    /* Convert to string */
-    digits = (char*)malloc(lenResult + 1);
-    if (digits == NULL) {
-        free(temp);
-        return NULL;
-    }
-
-    for (i = 0; i < (int)lenResult; i++) {
-        digits[i] = (char)(temp[i] + '0');
-    }
-    digits[lenResult] = '\0';
-    free(temp);
-
-    removeLeadingZeros(digits);
-
-    result = (BigNum*)malloc(sizeof(BigNum));
-    if (result == NULL) {
-        free(digits);
-        return NULL;
-    }
-
-    result->digits = digits;
-    result->isNegative = (a->isNegative != b->isNegative) && strcmp(digits, "0") != 0;
 
     return result;
 }
 
 /**
- * @brief Divides first BigNum by second (integer division)
+ * @brief Helper: Divide a by b (both positive, a >= b)
+ *
+ * Long division algorithm in base-10^9.
+ * Returns quotient only.
+ *
+ * @param a Dividend (positive)
+ * @param b Divisor (positive, non-zero)
+ * @param remainder Optional pointer to store remainder
+ * @return New BigNum containing quotient, or NULL on error
  */
-BigNum* divide(const BigNum* a, const BigNum* b) {
-    BigNum *quotient, *current, *temp, *one, *absB;
-    char* qDigits;
-    size_t lenA, i, qLen;
-    bool resultNegative;
+static BigNum* dividePositive(const BigNum* a, const BigNum* b, BigNum** remainder) {
+    BigNum* quotient;
+    BigNum* current;
+    BigNum* temp;
+    BigNum* product;
+    size_t i;
+    uint32_t q;
 
-    if (a == NULL || b == NULL) return NULL;
-
-    /* Division by zero */
-    if (isZero(b)) return NULL;
-
-    /* Dividend is zero */
-    if (isZero(a)) return createBigNumZero();
-
-    /* Divisor larger than dividend */
-    if (isLessAbs(a, b)) return createBigNumZero();
-
-    /* Determine result sign */
-    resultNegative = (a->isNegative != b->isNegative);
-
-    /* Create absolute value of b for division loop */
-    absB = copyBigNum(b);
-    if (absB == NULL) return NULL;
-    absB->isNegative = false;
-
-    lenA = strlen(a->digits);
-    qDigits = (char*)malloc(lenA + 1);
-    if (qDigits == NULL) {
-        destroyBigNum(absB);
-        return NULL;
+    /* Handle division by larger number */
+    if (isLessAbs(a, b)) {
+        quotient = createBigNumZero();
+        if (remainder != NULL) {
+            *remainder = copyBigNum(a);
+        }
+        return quotient;
     }
 
+    /* Allocate quotient */
+    quotient = (BigNum*)malloc(sizeof(BigNum));
+    if (quotient == NULL) return NULL;
+
+    quotient->digits = (uint32_t*)calloc(a->length, sizeof(uint32_t));
+    if (quotient->digits == NULL) {
+        free(quotient);
+        return NULL;
+    }
+    quotient->capacity = a->length;
+    quotient->length = a->length;
+    quotient->isNegative = false;
+
+    /* Start with empty current */
     current = createBigNumZero();
     if (current == NULL) {
-        free(qDigits);
-        destroyBigNum(absB);
+        destroyBigNum(quotient);
         return NULL;
     }
 
-    one = createBigNum("1");
-    if (one == NULL) {
-        free(qDigits);
-        destroyBigNum(current);
-        destroyBigNum(absB);
-        return NULL;
-    }
-
-    qLen = 0;
-
-    /* Long division (working with absolute values) */
-    for (i = 0; i < lenA; i++) {
-        char digitStr[2];
-        BigNum* digit;
-        int count;
-
-        /* Bring down next digit */
-        digitStr[0] = a->digits[i];
-        digitStr[1] = '\0';
-        digit = createBigNum(digitStr);
-        if (digit == NULL) {
-            free(qDigits);
+    /* Process each digit from most significant to least */
+    for (i = a->length; i > 0; i--) {
+        /* Shift current left by 1 digit (multiply by BASE) and add next digit */
+        temp = (BigNum*)malloc(sizeof(BigNum));
+        if (temp == NULL) {
             destroyBigNum(current);
-            destroyBigNum(one);
-            destroyBigNum(absB);
+            destroyBigNum(quotient);
             return NULL;
         }
 
-        {
-            BigNum* ten = createBigNum("10");
-            temp = multiply(current, ten);
-            destroyBigNum(ten);
+        temp->digits = (uint32_t*)malloc((current->length + 1) * sizeof(uint32_t));
+        if (temp->digits == NULL) {
+            free(temp);
             destroyBigNum(current);
-            current = add(temp, digit);
-            destroyBigNum(temp);
-            destroyBigNum(digit);
+            destroyBigNum(quotient);
+            return NULL;
         }
 
-        /* Count how many times |b| fits into current */
-        count = 0;
-        while (!isLess(current, absB)) {
-            temp = subtract(current, absB);
+        /* Shift left: new digit at position 0 */
+        temp->digits[0] = a->digits[i - 1];
+        memcpy(temp->digits + 1, current->digits, current->length * sizeof(uint32_t));
+        temp->length = current->length + 1;
+        temp->capacity = current->length + 1;
+        temp->isNegative = false;
+        trimLeadingZeros(temp);
+
+        destroyBigNum(current);
+        current = temp;
+
+        /* Find quotient digit: how many times does b fit into current? */
+        q = 0;
+        while (!isLessAbs(current, b)) {
+            temp = subtractPositive(current, b);
+            if (temp == NULL) {
+                destroyBigNum(current);
+                destroyBigNum(quotient);
+                return NULL;
+            }
             destroyBigNum(current);
             current = temp;
-            count++;
+            q++;
         }
 
-        qDigits[qLen++] = (char)(count + '0');
+        quotient->digits[i - 1] = q;
     }
 
-    qDigits[qLen] = '\0';
-    destroyBigNum(current);
-    destroyBigNum(one);
-    destroyBigNum(absB);
+    trimLeadingZeros(quotient);
 
-    removeLeadingZeros(qDigits);
-
-    quotient = (BigNum*)malloc(sizeof(BigNum));
-    if (quotient == NULL) {
-        free(qDigits);
-        return NULL;
+    if (remainder != NULL) {
+        *remainder = current;
+    } else {
+        destroyBigNum(current);
     }
-
-    quotient->digits = qDigits;
-    quotient->isNegative = resultNegative && strcmp(qDigits, "0") != 0;
 
     return quotient;
 }
 
 /**
- * @brief Computes modulo of first BigNum by second
- * Formula: a % m = a - m * floor(a/m) where floor rounds toward zero
+ * @brief Divides first BigNum by second
  */
-BigNum* modulo(const BigNum* a, const BigNum* b) {
-    BigNum *quotient, *product, *remainder;
+BigNum* divide_BigNum(const BigNum* a, const BigNum* b) {
+    BigNum* result;
 
-    if (a == NULL || b == NULL) return NULL;
+    if (a == NULL || b == NULL) {
+        return NULL;
+    }
 
     /* Division by zero */
-    if (isZero(b)) return NULL;
+    if (isZero(b)) {
+        return NULL;
+    }
 
-    /* a % b = a - b * (a / b) */
-    quotient = divide(a, b);
-    if (quotient == NULL) return NULL;
+    /* 0 / anything = 0 */
+    if (isZero(a)) {
+        return createBigNumZero();
+    }
 
-    product = multiply(b, quotient);
-    destroyBigNum(quotient);
-    if (product == NULL) return NULL;
+    /* Divide absolute values */
+    result = dividePositive(a, b, NULL);
+    if (result == NULL) return NULL;
 
-    remainder = subtract(a, product);
-    destroyBigNum(product);
+    /* Result is negative if signs differ */
+    result->isNegative = (a->isNegative != b->isNegative);
 
-    return remainder;
+    /* Zero is never negative */
+    if (isZero(result)) {
+        result->isNegative = false;
+    }
+
+    return result;
 }
 
 /**
- * @brief Negates a BigNum (changes sign)
+ * @brief Modulo operation
  */
-BigNum* negate(const BigNum* a) {
+BigNum* modulo(const BigNum* a, const BigNum* b) {
+    BigNum* quotient;
+    BigNum* product;
     BigNum* result;
 
-    if (a == NULL) return NULL;
+    if (a == NULL || b == NULL) {
+        return NULL;
+    }
 
-    result = copyBigNum(a);
+    /* Modulo by zero */
+    if (isZero(b)) {
+        return NULL;
+    }
+
+    /* 0 % anything = 0 */
+    if (isZero(a)) {
+        return createBigNumZero();
+    }
+
+    /* Calculate: a - (a/b)*b */
+    quotient = divide_BigNum(a, b);
+    if (quotient == NULL) return NULL;
+
+    product = multiply(quotient, b);
+    destroyBigNum(quotient);
+    if (product == NULL) return NULL;
+
+    result = subtract(a, product);
+    destroyBigNum(product);
+
+    return result;
+}
+
+/**
+ * @brief Negates a BigNum
+ */
+BigNum* negate(const BigNum* num) {
+    BigNum* result;
+
+    if (num == NULL) {
+        return NULL;
+    }
+
+    result = copyBigNum(num);
     if (result == NULL) return NULL;
 
-    /* Zero is never negative */
+    /* Flip sign (but zero stays positive) */
     if (!isZero(result)) {
         result->isNegative = !result->isNegative;
     }
