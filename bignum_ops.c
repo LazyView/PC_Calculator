@@ -285,9 +285,48 @@ BigNum* multiply(const BigNum* a, const BigNum* b) {
 }
 
 /**
+ * @brief Helper: Multiply BigNum by a single digit
+ */
+static BigNum* multiplyByDigit(const BigNum* a, uint32_t digit) {
+    BigNum* result;
+    uint64_t carry;
+    size_t i;
+
+    if (digit == 0) {
+        return createBigNumZero();
+    }
+
+    result = (BigNum*)malloc(sizeof(BigNum));
+    if (result == NULL) return NULL;
+
+    result->digits = (uint32_t*)calloc(a->length + 1, sizeof(uint32_t));
+    if (result->digits == NULL) {
+        free(result);
+        return NULL;
+    }
+
+    result->capacity = a->length + 1;
+    result->length = a->length + 1;
+    result->isNegative = false;
+
+    carry = 0;
+    for (i = 0; i < a->length; i++) {
+        uint64_t product = (uint64_t)a->digits[i] * digit + carry;
+        result->digits[i] = (uint32_t)(product % BASE);
+        carry = product / BASE;
+    }
+    if (carry) {
+        result->digits[a->length] = (uint32_t)carry;
+    }
+
+    trimLeadingZeros(result);
+    return result;
+}
+
+/**
  * @brief Helper: Divide a by b (both positive, a >= b)
  *
- * Long division algorithm in base-10^9.
+ * Long division algorithm in base-10^9 with quotient digit estimation.
  * Returns quotient only.
  *
  * @param a Dividend (positive)
@@ -299,8 +338,11 @@ static BigNum* dividePositive(const BigNum* a, const BigNum* b, BigNum** remaind
     BigNum* quotient;
     BigNum* current;
     BigNum* temp;
+    BigNum* product;
     size_t i;
     uint32_t q;
+    uint64_t dividend;
+    uint32_t divisor;
 
     /* Handle division by larger number */
     if (isLessAbs(a, b)) {
@@ -360,10 +402,49 @@ static BigNum* dividePositive(const BigNum* a, const BigNum* b, BigNum** remaind
         destroyBigNum(current);
         current = temp;
 
-        /* Find quotient digit: how many times does b fit into current? */
-        q = 0;
-        while (!isLessAbs(current, b)) {
-            temp = subtractPositive(current, b);
+        /* Estimate quotient digit using most significant digits */
+        if (isLessAbs(current, b)) {
+            q = 0;
+        } else {
+            /* Estimate q by dividing most significant digits */
+            if (current->length == b->length) {
+                /* Same length: estimate using top digit */
+                q = current->digits[current->length - 1] / b->digits[b->length - 1];
+            } else if (current->length == b->length + 1) {
+                /* One digit longer: use top two digits of current */
+                dividend = ((uint64_t)current->digits[current->length - 1] * BASE)
+                         + current->digits[current->length - 2];
+                divisor = b->digits[b->length - 1];
+                q = (uint32_t)(dividend / divisor);
+                if (q >= BASE) q = BASE - 1;
+            } else {
+                /* Much longer: use maximum possible digit */
+                q = BASE - 1;
+            }
+
+            /* Compute q * b */
+            product = multiplyByDigit(b, q);
+            if (product == NULL) {
+                destroyBigNum(current);
+                destroyBigNum(quotient);
+                return NULL;
+            }
+
+            /* Adjust q if estimate is too high */
+            while (!isLessAbs(product, current) && !isEqual(product, current)) {
+                q--;
+                destroyBigNum(product);
+                product = multiplyByDigit(b, q);
+                if (product == NULL) {
+                    destroyBigNum(current);
+                    destroyBigNum(quotient);
+                    return NULL;
+                }
+            }
+
+            /* Subtract q * b from current */
+            temp = subtractPositive(current, product);
+            destroyBigNum(product);
             if (temp == NULL) {
                 destroyBigNum(current);
                 destroyBigNum(quotient);
@@ -371,7 +452,6 @@ static BigNum* dividePositive(const BigNum* a, const BigNum* b, BigNum** remaind
             }
             destroyBigNum(current);
             current = temp;
-            q++;
         }
 
         quotient->digits[i - 1] = q;
